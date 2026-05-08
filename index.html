@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🔥 헤르메스 트러블슈팅 마스터 클래스</title>
+    <style>
+        @import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css');
+        
+        body {
+            font-family: 'Pretendard', -apple-system, sans-serif;
+            background-color: #1e1e2e;
+            color: #cdd6f4;
+            margin: 0;
+            padding: 40px 20px;
+            line-height: 1.6;
+        }
+        .container {
+            max-width: 900px;
+            margin: 0 auto;
+        }
+        h1 {
+            color: #ff9e64;
+            font-size: 2.5rem;
+            text-align: center;
+            margin-bottom: 10px;
+        }
+        p.subtitle {
+            text-align: center;
+            color: #a6adc8;
+            margin-bottom: 50px;
+            font-size: 1.1rem;
+        }
+        h2 {
+            color: #89b4fa;
+            border-bottom: 2px solid #313244;
+            padding-bottom: 10px;
+            margin-top: 50px;
+        }
+        h3 {
+            color: #f9e2af;
+            margin-top: 0;
+        }
+        .card {
+            background-color: #313244;
+            border-radius: 12px;
+            padding: 25px;
+            margin-bottom: 25px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+            transition: transform 0.2s;
+        }
+        .card:hover {
+            transform: translateY(-2px);
+        }
+        .badge {
+            display: inline-block;
+            padding: 4px 10px;
+            border-radius: 20px;
+            font-size: 0.85rem;
+            font-weight: 700;
+            margin-bottom: 15px;
+        }
+        .bg-red { background: #f38ba8; color: #11111b; }
+        .bg-green { background: #a6e3a1; color: #11111b; }
+        .bg-yellow { background: #f9e2af; color: #11111b; }
+        
+        code {
+            background-color: #181825;
+            color: #f5c2e7;
+            padding: 3px 6px;
+            border-radius: 4px;
+            font-size: 0.9em;
+        }
+        pre {
+            background-color: #181825;
+            padding: 15px;
+            border-radius: 8px;
+            overflow-x: auto;
+            border-left: 4px solid #89b4fa;
+        }
+        pre code {
+            background-color: transparent;
+            color: #cdd6f4;
+            padding: 0;
+        }
+        .highlight {
+            color: #f38ba8;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>🔥 헤르메스 트러블슈팅 마스터 클래스</h1>
+    <p class="subtitle">"왜 안 되지?" 했을 때 꼭 확인해야 할 3대장 (모델, VM, 슬랙)</p>
+
+    <!-- SECTION 1: API & 모델 라우팅 -->
+    <h2>1. 🤖 API &amp; 모델 라우팅 (400, 402, 401, 좀비 프록시 등)</h2>
+    
+    <div class="card">
+        <span class="badge bg-red">에러: HTTP 400</span>
+        <h3>"Malformed publisher model" 에러가 뜰 때</h3>
+        <p><strong>상황:</strong> 채널에 <code>gpt-5.4</code>나 <code>gemini-3-flash-preview</code>로 모델을 연결했는데 자꾸 400 에러를 뱉고 뻗어버림.</p>
+        <p><strong>원인:</strong> OpenRouter나 Vertex AI 프록시는 모델 이름만 주면 누군지 모름. <strong>제작사(Publisher) 이름이 필수!</strong></p>
+        <p><strong>해결:</strong> <code>channel_routing.json</code>에 설정할 때 반드시 <code>&lt;제작사&gt;/&lt;모델명&gt;</code> 포맷을 맞춰야 함.</p>
+        <pre><code>// ❌ 킹받는 세팅 (에러 발생)
+"model": "gpt-5.4"
+
+// ✅ 편-안한 세팅 (정상 동작)
+"model": "openai/gpt-5.4"
+"model": "google/gemini-3-flash-preview"</code></pre>
+    </div>
+
+    <div class="card">
+        <span class="badge bg-yellow">개념 차이</span>
+        <h3>채널별 독립 세팅 vs 전체 덮어쓰기</h3>
+        <p><strong>프록시(Proxy) 전역 방식:</strong> <code>hermes config set model ...</code>을 쳐버리면? 모든 슬랙 채널과 내 로컬 환경이 다 그 모델로 바뀜. (대참사 가능성)</p>
+        <p><strong>네이티브(Native) 채널 라우터 방식:</strong> <code>~/.hermes/channel_routing.json</code> 파일을 수정. A채널은 GPT, B채널은 Gemini 등 특정 방에만 적용 가능!</p>
+    </div>
+
+    <div class="card">
+        <span class="badge bg-red">에러: 무한 로딩 / 401 Unauthorized</span>
+        <h3>오라클 VM에서 프록시(Proxy) 띄웠는데 응답이 없어요</h3>
+        <p><strong>상황:</strong> Vertex AI 프록시를 <code>python vertex_ai_openapi_proxy.py</code>로 띄웠는데, 헤르메스 게이트웨이가 봇이랑 통신하다가 무한 대기에 빠짐.</p>
+        <p><strong>원인:</strong> 로컬 맥북에서는 <code>gcloud auth</code>가 잘 잡히지만, 리눅스 서버(VM)에서는 백그라운드로 돌릴 때 Google 기본 자격 증명(ADC)을 못 찾아서 토큰 발급에 실패하기 때문.</p>
+        <p><strong>해결:</strong> 서버 환경에서는 CLI 인증에 의존하지 말고, <code>GOOGLE_APPLICATION_CREDENTIALS</code> 환경 변수에 서비스 계정 JSON 키 파일 경로를 직접 쾅 박아넣고 실행해야 함.</p>
+        <pre><code>// 프록시 실행 전 또는 systemd 서비스 파일 안에 추가
+export GOOGLE_APPLICATION_CREDENTIALS="/home/...json"</code></pre>
+    </div>
+
+    <div class="card">
+        <span class="badge bg-yellow">에러: HTTP 402</span>
+        <h3>"Insufficient Balance" (돈 내놔 에러)</h3>
+        <p><strong>상황:</strong> 어제까지만 해도 잘 되던 DeepSeek이나 외부 API 모델이 갑자기 402 에러를 뱉음.</p>
+        <p><strong>원인:</strong> 말 그대로 API 계정에 충전해둔 크레딧(돈)이 다 떨어짐 (Exhausted).</p>
+        <p><strong>해결:</strong><br>
+        1. API 사이트 가서 카드로 충전한다.<br>
+        2. 아니면 <code>hermes config set provider openai-codex</code> 처럼 현재 살아있는 무료/다른 프로바이더로 빠르게 스위칭한다.</p>
+    </div>
+    
+    <div class="card">
+        <span class="badge bg-red">에러: APIConnectionError / Empty reply</span>
+        <h3>"포트는 열려있는데 응답이 없어요" (좀비 프록시 현상)</h3>
+        <p><strong>상황:</strong> 분명히 <code>127.0.0.1:8788</code> 포트가 열려있는데, 헤르메스에서 자꾸 연결 에러가 나고 <code>curl</code>을 날려보면 <em>Empty reply from server</em>라고 뜸.</p>
+        <p><strong>원인:</strong> 백그라운드로 띄워둔 파이썬 프록시(<code>vertex_ai_openapi_proxy.py</code>)가 속으로는 죽었는데 포트만 물고 있는 <strong>좀비(Stale) 상태</strong>가 된 것. 구글 클라우드(IAM) 권한 문제가 아님!</p>
+        <p><strong>해결:</strong> 가짜 범인(구글 권한) 찾느라 시간 낭비하지 말고, 기존 프록시 프로세스를 찾아 죽이고 다시 띄워야 함.</p>
+        <pre><code>// 1. 포트 물고 있는 놈 찾기
+$ lsof -i :8788
+
+// 2. 죽이고 새로 띄우기
+$ kill -9 [PID]
+$ python vertex_ai_openapi_proxy.py --port 8788 &amp;</code></pre>
+    </div>
+
+    <div class="card">
+        <span class="badge bg-yellow">에러: 401 ACCESS_TOKEN_TYPE_UNSUPPORTED</span>
+        <h3>맥(Mac)에서 Vertex AI 직결 시 401 에러</h3>
+        <p><strong>상황:</strong> 맥북에서 헤르메스를 Vertex AI에 다이렉트로 연결했더니 <code>401 ACCESS_TOKEN_TYPE_UNSUPPORTED</code> 에러가 남.</p>
+        <p><strong>원인:</strong> macOS 환경에서 생성된 기본 자격 증명(ADC) 토큰 타입을 Vertex AI 엔드포인트가 거부하는 고질적 호환성 문제.</p>
+        <p><strong>해결:</strong> 직결을 포기하고 <strong>로컬 프록시 우회 전법</strong>을 써야 함. <code>gcloud auth print-access-token</code>을 뽑아주는 로컬 파이썬 프록시 서버를 하나 띄운 뒤, 헤르메스를 그 프록시(OpenAI 포맷)로 연결시킬 것.</p>
+    </div>
+
+    <!-- SECTION 2: 클라우드 서버 생존기 -->
+    <h2>2. ☁️ 클라우드 서버 생존기 (OOM, 로컬/원격 착각)</h2>
+
+    <div class="card">
+        <span class="badge bg-red">에러: SSH Timeout</span>
+        <h3>"VM에 SSH 접속이 안 돼요" (먹통 현상)</h3>
+        <p><strong>상황:</strong> 터미널에서 <code>ssh ubuntu@168.107.4.165</code>를 쳤는데 하루 종일 멈춰있거나 Banner Exchange Timeout이 뜸.</p>
+        <p><strong>원인:</strong> 오라클 무료 티어는 RAM이 1GB(956MB) 뿐임. 헤르메스 돌리다가 메모리가 꽉 차면(OOM: Out Of Memory) 리눅스가 뻗어버려서 SSH 접속조차 거부함.</p>
+        <p><strong>해결:</strong> 오라클 클라우드 웹 콘솔에 들어가서 <strong>인스턴스 강제 재부팅(Reboot)</strong> 하는 수밖에 없음. 이후 스왑(Swap) 메모리 설정이 잘 되어있는지 체크 필수.</p>
+    </div>
+
+    <div class="card">
+        <span class="badge bg-yellow">주의: 착각하기 쉬운 함정</span>
+        <h3>"내 맥(Mac)에서 고쳤는데 왜 슬랙은 그대로지?"</h3>
+        <p><strong>상황:</strong> 로컬 맥북에서 파일 수정하고 <code>hermes gateway restart</code>까지 야무지게 쳤는데, 슬랙봇은 여전히 옛날 설정으로 동작함.</p>
+        <p><strong>원인:</strong> 슬랙 게이트웨이 서비스는 당신의 로컬 맥북이 아니라 <strong>오라클 VM(168.107.4.165)</strong> 위에서 돌고 있음!</p>
+        <p><strong>해결:</strong> 슬랙 봇 문제를 고칠 때는 무조건 <strong>VM에 SSH로 먼저 접속</strong>한 뒤, 거기 있는 <code>~/.hermes/channel_routing.json</code> 등을 수정하고 거기서 게이트웨이를 재시작해야 함.</p>
+        <pre><code>$ ssh -i ~/.ssh/oracle-hermes ubuntu@168.107.4.165
+ubuntu@vm:~$ nano ~/.hermes/channel_routing.json
+ubuntu@vm:~$ ~/.local/bin/hermes gateway restart</code></pre>
+    </div>
+
+    <!-- SECTION 3: 슬랙 게이트웨이 & 유지보수 -->
+    <h2>3. 💬 슬랙 게이트웨이 &amp; 유지보수 (토큰, 좀비 프로세스, 로그보기 등)</h2>
+
+    <div class="card">
+        <span class="badge bg-green">체크 1</span>
+        <h3>토큰(Token)은 제자리에 있는가?</h3>
+        <p>환경변수 <code>~/.hermes/.env</code>에 <code>SLACK_BOT_TOKEN</code>과 <code>SLACK_APP_TOKEN</code>이 제대로 들어있는지 확인. 가끔 빈 값(`***`)으로 덮어씌워지거나 누락되면 게이트웨이가 시작조차 안 됨.</p>
+    </div>
+
+    <div class="card">
+        <span class="badge bg-green">체크 2</span>
+        <h3>바꿨으면 "재시작(Restart)"은 필수</h3>
+        <p>설정 파일을 수정했어도, 백그라운드에서 돌고 있는 파이썬 프로세스는 옛날 설정을 기억하고 있음. 뭔가 바꿨다? 무조건 재시작 버튼을 눌러줘야 함.</p>
+        <pre><code>// 로컬이나 VM에서 시스템에 맞게 명령어 입력
+$ hermes gateway restart
+
+// 만약 명령어가 안 먹히면 (오라클 VM에서)
+$ systemctl --user restart hermes-gateway</code></pre>
+    </div>
+    
+    <div class="card">
+        <span class="badge bg-green">체크 3</span>
+        <h3>로그(Log)는 거짓말을 하지 않는다</h3>
+        <p>봇이 답장을 안 할 때는 무당처럼 감으로 때려맞추지 말고 로그를 볼 것.</p>
+        <pre><code>$ tail -n 100 ~/.hermes/logs/gateway.log | grep -i inbound</code></pre>
+        <p>이걸 쳤을 때 내가 슬랙에서 보낸 메시지가 로그에 안 찍히면? 봇이 아예 내 말을 못 듣고 있는 것. (토큰 문제, 봇 오프라인, VM 뻗음 등)</p>
+    </div>
+
+    <div class="card">
+        <span class="badge bg-green">팁: 좀비 프로세스 척결</span>
+        <h3>게이트웨이가 "deactivating" 상태에 빠졌을 때</h3>
+        <p><strong>상황:</strong> <code>hermes status</code>를 쳤는데 gateway 상태가 <code>deactivating (stop-sigterm)</code>에 영원히 머물러 있음.</p>
+        <p><strong>원인:</strong> 재시작을 너무 자주 하거나 스크립트가 꼬여서 기존 파이썬 프로세스가 안 죽고 좀비처럼 버티는 중.</p>
+        <p><strong>해결:</strong> 강제로 숨통을 끊어줘야 함.</p>
+        <pre><code>// 1. 좀비 PID 찾기
+$ ps aux | grep hermes
+
+// 2. 무자비하게 날리기
+$ kill -9 [찾은_PID]
+
+// 3. 그리고 다시 평온하게 시작
+$ systemctl --user start hermes-gateway</code></pre>
+    </div>
+
+</div>
+
+</body>
+</html>
